@@ -141,4 +141,32 @@ fn 旅程() { other_ui!{Ignore()} /* ui!{Ignore()} */ let _ = ui ! {Text("}🌙{
         let src = r#"ui!{Text("https://example.com")}"#;
         assert!(format_ui_macros(src).contains("Text (\"https://example.com\")"));
     }
+
+    #[test]
+    fn layout_selectors_round_trip_without_touching_slots() {
+        let src = r#"ui!{Column(direction:@width { if width<300 { Column }else { Row } },padding:@height as h{h/4},gap:@id("header").width as w{w/8},width:@(width,id(card).height as card_height){width+card_height}){ @body }}"#;
+        let out = format_ui_macros(src);
+        for expected in [
+            "direction: @width {",
+            "padding: @height as h { h / 4 }",
+            "gap: @id(\"header\").width as w { w / 8 }",
+            "width: @(width, id(card).height as card_height) { width + card_height }",
+            "\n        @body\n",
+        ] {
+            assert!(out.contains(expected), "missing {expected:?} in {out}");
+        }
+        assert_eq!(out, format_ui_macros(&out));
+    }
+
+    #[test]
+    fn positional_paths_and_chained_events_remain_readable() {
+        let src = "ui!{Icon(icons::PLAY,color:$theme.ink()) on Pressed {start();} on Released {stop();} on PressCancelled {cancel();}}";
+        let out = format_ui_macros(src);
+        assert!(
+            out.contains("Icon (icons::PLAY, color: $theme.ink())"),
+            "{out}"
+        );
+        assert!(out.contains("\n        on Released { stop(); }"), "{out}");
+        assert_eq!(out, format_ui_macros(&out));
+    }
 }

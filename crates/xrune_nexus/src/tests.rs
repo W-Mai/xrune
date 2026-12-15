@@ -993,3 +993,29 @@ fn parse_reactive_attr() {
         _ => panic!("expected Widget node"),
     }
 }
+
+#[test]
+fn layout_bindings_keep_their_selector_and_rust_body() {
+    use crate::ds_node::ds_attr::DsBinding;
+    for original in [
+        quote! { @width { width } },
+        quote! { @height as h { h / 2 } },
+        quote! { @id(panel).width { panel.width } },
+        quote! { @(width, id("card").height as h) { width + h } },
+    ] {
+        let attr: DsAttr = parse2(quote!(gap: #original)).unwrap();
+        let syn::Expr::Verbatim(tokens) = attr.value else {
+            panic!("expected a binding")
+        };
+        let binding: DsBinding = parse2(tokens).unwrap();
+        assert_eq!(quote!(#binding).to_string(), original.to_string());
+    }
+    assert!(parse2::<DsAttr>(quote!(gap: @width)).is_err());
+}
+
+#[test]
+fn positional_paths_are_not_named_attributes() {
+    let attr: DsAttr = parse2(quote!(Color::RED)).unwrap();
+    assert!(attr.name.is_none());
+    assert!(matches!(attr.value, syn::Expr::Path(_)));
+}

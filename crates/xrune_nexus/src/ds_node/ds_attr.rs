@@ -35,25 +35,55 @@ pub struct DsAttrs {
     pub attrs: Vec<DsAttr>,
 }
 
+/// An attribute whose value depends on one selector or a group of selectors.
+/// The consumer decides which names and projections are valid in its domain.
+pub struct DsBinding {
+    pub selector: syn::Expr,
+    pub body: syn::Block,
+}
+
+impl Parse for DsBinding {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        input.parse::<syn::Token![@]>()?;
+        Ok(Self {
+            selector: input.call(syn::Expr::parse_without_eager_brace)?,
+            body: input.parse()?,
+        })
+    }
+}
+
+impl ToTokens for DsBinding {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        let Self { selector, body } = self;
+        tokens.extend(quote! { @ #selector #body });
+    }
+}
+
 impl Parse for DsAttr {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        if input.peek(syn::Ident) && input.peek2(syn::Token![:]) {
-            let name = input.parse::<syn::Ident>()?;
+        let name = if input.peek(syn::Ident)
+            && input.peek2(syn::Token![:])
+            && !input.peek2(syn::Token![::])
+        {
+            let name = input.parse()?;
             input.parse::<syn::Token![:]>()?;
-            let (value, reactive) = super::reactive::reactive_attr_or_expr(input)?;
-            Ok(DsAttr {
-                name: Some(name),
-                value,
-                reactive,
-            })
+            Some(name)
         } else {
-            let (value, reactive) = super::reactive::reactive_attr_or_expr(input)?;
-            Ok(DsAttr {
-                name: None,
-                value,
-                reactive,
-            })
-        }
+            None
+        };
+        // A selector is DSL syntax, not an ordinary Rust expression. Keep
+        // its tokens intact for consumers that forward the attribute.
+        let (value, reactive) = if input.peek(syn::Token![@]) {
+            let binding: DsBinding = input.parse()?;
+            (syn::Expr::Verbatim(binding.into_token_stream()), false)
+        } else {
+            super::reactive::reactive_attr_or_expr(input)?
+        };
+        Ok(Self {
+            name,
+            value,
+            reactive,
+        })
     }
 }
 

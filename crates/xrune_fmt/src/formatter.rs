@@ -1,5 +1,5 @@
 use quote::ToTokens;
-use xrune_nexus::ds_node::ds_attr::DsAttr;
+use xrune_nexus::ds_node::ds_attr::{DsAttr, DsBinding};
 use xrune_nexus::ds_node::node_enum::DsNode;
 use xrune_nexus::ds_node::{DsRoot, DsTreeRef};
 
@@ -77,28 +77,24 @@ fn format_tree(tree: &DsTreeRef, indent: &str, out: &mut String) {
                 out.push('}');
             }
 
-            for on in widget.get_on_handlers() {
+            let handlers = widget.get_on_handlers();
+            let start = out.len();
+            for on in handlers {
                 out.push(' ');
-                out.push_str("on ");
-                if let Some(q) = on.get_qualifier() {
-                    out.push_str(&q.to_string());
-                    out.push_str("::");
-                }
-                out.push_str(&on.get_name().to_string());
-                let args = on.get_args();
-                if !args.is_empty() {
-                    out.push('(');
-                    for (i, a) in args.iter().enumerate() {
-                        if i > 0 {
-                            out.push_str(", ");
-                        }
-                        out.push_str(&fmt_expr_indented(a, indent));
-                    }
-                    out.push(')');
-                }
-                if let Some(body) = on.get_body() {
-                    out.push(' ');
-                    out.push_str(&fmt_block(body, indent));
+                format_handler(on, indent, out);
+            }
+            if handlers.len() > 1
+                && (out[start..].contains('\n')
+                    || out
+                        .rsplit('\n')
+                        .next()
+                        .is_some_and(|line| line.len() > MAX_LINE_WIDTH))
+            {
+                out.truncate(start);
+                for on in handlers {
+                    out.push('\n');
+                    out.push_str(&child_indent);
+                    format_handler(on, &child_indent, out);
                 }
             }
 
@@ -195,6 +191,30 @@ fn format_tree(tree: &DsTreeRef, indent: &str, out: &mut String) {
             out.push_str(&formatted);
             out.push('\n');
         }
+    }
+}
+
+fn format_handler(on: &xrune_nexus::ds_node::ds_on::DsOn, indent: &str, out: &mut String) {
+    out.push_str("on ");
+    if let Some(q) = on.get_qualifier() {
+        out.push_str(&q.to_string());
+        out.push_str("::");
+    }
+    out.push_str(&on.get_name().to_string());
+    let args = on.get_args();
+    if !args.is_empty() {
+        out.push('(');
+        for (i, a) in args.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&fmt_expr_indented(a, indent));
+        }
+        out.push(')');
+    }
+    if let Some(body) = on.get_body() {
+        out.push(' ');
+        out.push_str(&fmt_block(body, indent));
     }
 }
 
@@ -304,6 +324,13 @@ fn fmt_expr(expr: &syn::Expr) -> String {
 
 /// Format a syn::Expr with re-indentation for multi-line output
 fn fmt_expr_indented(expr: &syn::Expr, indent: &str) -> String {
+    if let syn::Expr::Verbatim(tokens) = expr
+        && let Ok(binding) = syn::parse2::<DsBinding>(tokens.clone())
+    {
+        let selector = fmt_expr_indented(&binding.selector, indent);
+        let body = fmt_block(&binding.body, indent);
+        return format!("@{selector} {body}");
+    }
     // A `${ block }` value. A single-statement block whose content fits on one
     // line stays inline (`{ expr }`); anything longer formats as a real block
     // so its body sits one level under the `{`.
