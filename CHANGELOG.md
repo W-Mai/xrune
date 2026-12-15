@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.11.0] - 2026-12-16
+
+### Added
+
+- The `xrune-fmt` library exposes `xrune_fmt::format_ui_macros(&str) -> String` for native tools and WebAssembly editors. The CLI uses the same entry point.
+- Attribute selectors support `@width { ... }`, aliases, ID projections and tuples. Qualified paths can be positional arguments.
+
+### Fixed
+
+- Nested `ui!` calls format in their enclosing scope without overlapping source edits. Strings, comments, incomplete input and CRLF files retain their contents.
+- Long event chains wrap at handler boundaries. Match patterns retain Rust path and tuple syntax.
+- Dropping a syntax tree releases its children, including conditional branches and match arms.
+
 ## [1.10.1] - 2026-10-07
 
 ### Fixed
