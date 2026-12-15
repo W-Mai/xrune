@@ -135,7 +135,6 @@ fn parse_else_chain(input: ParseStream) -> syn::Result<Option<DsTreeRef>> {
             else_branch,
         }
         .into_ref();
-        tree.borrow_mut().set_parent(tree.clone());
         return Ok(Some(tree));
     }
 
@@ -151,7 +150,6 @@ fn parse_else_chain(input: ParseStream) -> syn::Result<Option<DsTreeRef>> {
             else_branch: None,
         }
         .into_ref();
-        tree.borrow_mut().set_parent(tree.clone());
         return Ok(Some(tree));
     }
 
@@ -176,7 +174,6 @@ pub(crate) fn parse_children_with_trailing_on(input: ParseStream) -> syn::Result
             attach_on_to_last_widget(&last, on_handler)?;
         } else {
             let child = DsTree::parse(input)?.into_ref();
-            child.borrow_mut().set_parent(child.clone());
             children.push(child);
         }
     }

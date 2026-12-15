@@ -64,7 +64,6 @@ impl Parse for DsMatch {
             let mut children = Vec::new();
             while !arm_content.is_empty() {
                 let child = DsTree::parse(&arm_content)?.into_ref();
-                child.borrow_mut().set_parent(child.clone());
                 children.push(child);
             }
 

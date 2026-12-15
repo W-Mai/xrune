@@ -1019,3 +1019,29 @@ fn positional_paths_are_not_named_attributes() {
     assert!(attr.name.is_none());
     assert!(matches!(attr.value, syn::Expr::Path(_)));
 }
+
+#[test]
+fn dropping_the_tree_releases_each_branch() {
+    use crate::ds_node::DsRoot;
+    use std::rc::Rc;
+
+    let root: DsRoot = syn::parse_str(
+        "Row(){if a {Text(1)} elif b {Text(2)} else {Text(3)} match x { _ => {View()} }}",
+    )
+    .unwrap();
+    let content = root.get_content();
+    let branch = content.borrow().get_children()[0].clone();
+    let conditional = branch.borrow().get_else_branch().unwrap().clone();
+    let fallback = conditional.borrow().get_else_branch().unwrap().clone();
+    let matched = content.borrow().get_children()[1].clone();
+    let arm = match matched.borrow().get_node() {
+        crate::ds_node::node_enum::DsNode::Match(m) => m.get_arms()[0].get_children()[0].clone(),
+        _ => panic!("expected match"),
+    };
+    let nodes = [branch, conditional, fallback, matched, arm];
+    let weak = nodes.each_ref().map(|node| Rc::downgrade(node));
+    drop(nodes);
+    drop(content);
+    drop(root);
+    assert!(weak.iter().all(|node| node.upgrade().is_none()));
+}
