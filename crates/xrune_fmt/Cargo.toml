@@ -11,7 +11,6 @@ name = "xrune-fmt"
 path = "src/main.rs"
 
 [dependencies]
-regex = "1"
 syn = { version = "2", features = ["full", "parsing"] }
 quote = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }
