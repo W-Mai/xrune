@@ -173,7 +173,7 @@ fn format_tree(tree: &DsTreeRef, indent: &str, out: &mut String) {
             for arm in match_node.get_arms() {
                 let pat = arm.get_pat();
                 out.push_str(&child_indent);
-                out.push_str(&quote::quote!(#pat).to_string());
+                out.push_str(&fmt_pattern(pat, &child_indent));
                 out.push_str(" => {\n");
                 for child in arm.get_children() {
                     format_tree(child, &arm_indent, out);
@@ -192,6 +192,21 @@ fn format_tree(tree: &DsTreeRef, indent: &str, out: &mut String) {
             out.push('\n');
         }
     }
+}
+
+// prettyplease prints a file. A parenthesized binding accepts both regular
+// patterns and alternatives, including paths with a tuple payload.
+fn fmt_pattern(pat: &syn::Pat, indent: &str) -> String {
+    let Ok(file) = syn::parse2(quote::quote! { fn f() { let (#pat); } }) else {
+        return pat.to_token_stream().to_string();
+    };
+    let formatted = prettyplease::unparse(&file);
+    if let Some((_, inner)) = formatted.split_once("let (")
+        && let Some((body, _)) = inner.rsplit_once(");")
+    {
+        return rebase(&body.lines().collect::<Vec<_>>(), indent, true);
+    }
+    pat.to_token_stream().to_string()
 }
 
 fn format_handler(on: &xrune_nexus::ds_node::ds_on::DsOn, indent: &str, out: &mut String) {

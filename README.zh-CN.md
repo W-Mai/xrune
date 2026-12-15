@@ -103,7 +103,7 @@ block-beta
 | [`xrune-nexus`](https://crates.io/crates/xrune-nexus) | 中枢：AST + DsRune trait + decipher |
 | [`xrune-incant`](https://crates.io/crates/xrune-incant) | 过程宏：`ui!` 调用 |
 | [`xrune-sigil`](https://crates.io/crates/xrune-sigil) | derive 宏：`DsRef` |
-| [`xrune-fmt`](https://crates.io/crates/xrune-fmt) | `ui! { … }` 块的 CLI 格式化器 |
+| [`xrune-fmt`](https://crates.io/crates/xrune-fmt) | `ui! { … }` 块的格式化库与命令行工具 |
 
 ## 自定义后端
 

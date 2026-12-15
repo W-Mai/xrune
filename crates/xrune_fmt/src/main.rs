@@ -1,9 +1,6 @@
-use source::format_ui_macros;
 use std::env;
 use std::fs;
-
-mod formatter;
-mod source;
+use xrune_fmt::format_ui_macros;
 
 fn main() {
     let args: Vec<String> = env::args().collect();

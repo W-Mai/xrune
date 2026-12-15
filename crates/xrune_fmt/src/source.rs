@@ -1,7 +1,10 @@
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 /// Edit only the byte ranges covered by actual braced ui! invocations.
-/// Rust token spans account for quoted braces, raw strings and UTF-8.
+///
+/// The rest of the file is preserved. Invalid token streams are returned
+/// unchanged. Invocations with comments, multiline literals or unrecognized
+/// syntax are left intact, but complete invocations inside them can be formatted.
 pub fn format_ui_macros(source: &str) -> String {
     let Ok(tokens) = source.parse() else {
         return source.to_owned();
@@ -10,6 +13,9 @@ pub fn format_ui_macros(source: &str) -> String {
         text: source,
         output: String::with_capacity(source.len()),
         cursor: 0,
+        crlf: source
+            .split_once('\n')
+            .is_some_and(|(line, _)| line.ends_with('\r')),
     };
     edits.visit(tokens);
     edits.output.push_str(&source[edits.cursor..]);
@@ -20,6 +26,7 @@ struct Source<'a> {
     text: &'a str,
     output: String,
     cursor: usize,
+    crlf: bool,
 }
 
 impl Source<'_> {
@@ -51,9 +58,9 @@ impl Source<'_> {
         // The DSL AST does not own trivia. Preserve a commented invocation
         // verbatim while still visiting complete calls nested inside it.
         let call = &self.text[start..end];
-        if (call.contains("//") || call.contains("/*"))
+        if (call.contains("//") || call.contains("/*") || call.contains('\n'))
             && (self.text[start..inner.start].contains('/')
-                || has_comments(self.text, group.stream(), inner.clone()))
+                || has_protected_text(self.text, group.stream(), inner.clone()))
         {
             return false;
         }
@@ -63,11 +70,17 @@ impl Source<'_> {
             return false;
         };
         self.output.push_str(&self.text[self.cursor..start]);
-        self.output.push_str("ui! {\n");
+        self.output
+            .push_str(if self.crlf { "ui! {\r\n" } else { "ui! {\n" });
         // A nested invocation now belongs to the formatted body. Its old
         // offsets must never be applied to the surrounding source again.
-        if body.contains('!') {
-            self.output.push_str(&format_ui_macros(&body));
+        let body = if body.contains('!') {
+            format_ui_macros(&body)
+        } else {
+            body
+        };
+        if self.crlf {
+            self.output.push_str(&body.replace('\n', "\r\n"));
         } else {
             self.output.push_str(&body);
         }
@@ -78,7 +91,7 @@ impl Source<'_> {
     }
 }
 
-fn has_comments(text: &str, tokens: TokenStream, range: std::ops::Range<usize>) -> bool {
+fn has_protected_text(text: &str, tokens: TokenStream, range: std::ops::Range<usize>) -> bool {
     let mut offset = range.start;
     for token in tokens {
         let span = token.span().byte_range();
@@ -86,9 +99,12 @@ fn has_comments(text: &str, tokens: TokenStream, range: std::ops::Range<usize>) 
         if span.start < offset || span.end > range.end || text[offset..span.start].contains('/') {
             return true;
         }
+        if matches!(token, TokenTree::Literal(_)) && text[span.clone()].contains('\n') {
+            return true;
+        }
         if let TokenTree::Group(group) = token {
             let inner = group.span_open().byte_range().end..group.span_close().byte_range().start;
-            if has_comments(text, group.stream(), inner) {
+            if has_protected_text(text, group.stream(), inner) {
                 return true;
             }
         }
@@ -168,5 +184,29 @@ fn 旅程() { other_ui!{Ignore()} /* ui!{Ignore()} */ let _ = ui ! {Text("}🌙{
         );
         assert!(out.contains("\n        on Released { stop(); }"), "{out}");
         assert_eq!(out, format_ui_macros(&out));
+    }
+
+    #[test]
+    fn typed_patterns_read_like_rust() {
+        let src = "ui!{match page { Page::Session(row) => {Text(row)} Page::Run | Page::Tune => { View() } }}";
+        let out = format_ui_macros(src);
+        assert!(out.contains("Page::Session(row) =>"), "{out}");
+        assert!(out.contains("Page::Run | Page::Tune =>"), "{out}");
+        assert_eq!(out, format_ui_macros(&out));
+    }
+
+    #[test]
+    fn file_conventions_and_literal_contents_survive() {
+        let src = "\u{feff}fn pane() {\r\n    ui!{Text(\"🦀\")}\r\n}\r\n";
+        let out = format_ui_macros(src);
+        assert_eq!(
+            out,
+            src.replace(
+                "ui!{Text(\"🦀\")}",
+                "ui! {\r\n        Text (\"🦀\")\r\n    }"
+            )
+        );
+        let src = "ui!{Column(){ Text(r#\"line one\n  line two\"#) }}";
+        assert!(format_ui_macros(src).contains("line one\n  line two"));
     }
 }

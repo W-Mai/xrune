@@ -104,7 +104,7 @@ block-beta
 | [`xrune-nexus`](https://crates.io/crates/xrune-nexus) | Core: AST + DsRune trait + decipher |
 | [`xrune-incant`](https://crates.io/crates/xrune-incant) | Proc macro: `ui!` invocation |
 | [`xrune-sigil`](https://crates.io/crates/xrune-sigil) | Derive macro: `DsRef` |
-| [`xrune-fmt`](https://crates.io/crates/xrune-fmt) | CLI formatter for `ui! { … }` blocks |
+| [`xrune-fmt`](https://crates.io/crates/xrune-fmt) | Library and CLI formatter for `ui! { … }` blocks |
 
 ## Custom Backend
 
