@@ -2,8 +2,9 @@ use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 /// Edit only the byte ranges covered by actual braced ui! invocations.
 ///
+/// Line and block comments keep their position between neighboring tokens.
 /// The rest of the file is preserved. Invalid token streams are returned
-/// unchanged. Invocations with comments, multiline literals or unrecognized
+/// unchanged. Invocations with multiline literals or unrecognized
 /// syntax are left intact, but complete invocations inside them can be formatted.
 pub fn format_ui_macros(source: &str) -> String {
     let Ok(tokens) = source.parse() else {
@@ -55,23 +56,15 @@ impl Source<'_> {
     fn replace(&mut self, start: usize, group: &proc_macro2::Group) -> bool {
         let inner = group.span_open().byte_range().end..group.span_close().byte_range().start;
         let end = group.span_close().byte_range().end;
-        // The DSL AST does not own trivia. Preserve a commented invocation
-        // verbatim while still visiting complete calls nested inside it.
-        let call = &self.text[start..end];
-        if (call.contains("//") || call.contains("/*") || call.contains('\n'))
-            && (self.text[start..inner.start].contains('/')
-                || has_protected_text(self.text, group.stream(), inner.clone()))
-        {
+        let input = &self.text[inner];
+        if input.contains('\n') && has_multiline_literal(self.text, group.stream()) {
             return false;
         }
         let line = self.text[..start].rsplit('\n').next().unwrap_or_default();
         let indent = &line[..line.len() - line.trim_start().len()];
-        let Some(body) = crate::formatter::format_dsl(&self.text[inner], indent) else {
+        let Some(body) = crate::formatter::format_dsl(input, indent) else {
             return false;
         };
-        self.output.push_str(&self.text[self.cursor..start]);
-        self.output
-            .push_str(if self.crlf { "ui! {\r\n" } else { "ui! {\n" });
         // A nested invocation now belongs to the formatted body. Its old
         // offsets must never be applied to the surrounding source again.
         let body = if body.contains('!') {
@@ -79,38 +72,45 @@ impl Source<'_> {
         } else {
             body
         };
-        if self.crlf {
-            self.output.push_str(&body.replace('\n', "\r\n"));
+        let header = &self.text[start..group.span_open().byte_range().start];
+        let mark = self.output.len();
+        self.output.push_str(&self.text[self.cursor..start]);
+        self.output
+            .push_str(if header.contains('/') { header } else { "ui! " });
+        if input.contains("//") || input.contains("/*") {
+            let formatted = format!("{{\n{body}{indent}}}");
+            let Some(group) = crate::comments::restore(self.text, group, &formatted, indent) else {
+                self.output.truncate(mark);
+                return false;
+            };
+            if self.crlf {
+                self.output
+                    .push_str(&group.replace("\r\n", "\n").replace('\n', "\r\n"));
+            } else {
+                self.output.push_str(&group);
+            }
         } else {
-            self.output.push_str(&body);
+            if self.crlf {
+                self.output.push_str("{\r\n");
+                self.output.push_str(&body.replace('\n', "\r\n"));
+            } else {
+                self.output.push_str("{\n");
+                self.output.push_str(&body);
+            }
+            self.output.push_str(indent);
+            self.output.push('}');
         }
-        self.output.push_str(indent);
-        self.output.push('}');
         self.cursor = end;
         true
     }
 }
 
-fn has_protected_text(text: &str, tokens: TokenStream, range: std::ops::Range<usize>) -> bool {
-    let mut offset = range.start;
-    for token in tokens {
-        let span = token.span().byte_range();
-        // Rust expands doc comments into several tokens with the same span.
-        if span.start < offset || span.end > range.end || text[offset..span.start].contains('/') {
-            return true;
-        }
-        if matches!(token, TokenTree::Literal(_)) && text[span.clone()].contains('\n') {
-            return true;
-        }
-        if let TokenTree::Group(group) = token {
-            let inner = group.span_open().byte_range().end..group.span_close().byte_range().start;
-            if has_protected_text(text, group.stream(), inner) {
-                return true;
-            }
-        }
-        offset = span.end;
-    }
-    text[offset..range.end].contains('/')
+fn has_multiline_literal(text: &str, tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Literal(lit) => text[lit.span().byte_range()].contains('\n'),
+        TokenTree::Group(group) => has_multiline_literal(text, group.stream()),
+        _ => false,
+    })
 }
 
 #[cfg(test)]
@@ -145,13 +145,8 @@ fn 旅程() { other_ui!{Ignore()} /* ui!{Ignore()} */ let _ = ui ! {Text("}🌙{
     }
 
     #[test]
-    fn comments_and_unfinished_input_survive() {
-        for src in [
-            "ui!{Row(){/* keep */Text(\"ok\")}}",
-            "fn main(){ui!{View()",
-            "ui!{View(){/// docs\nText(\"x\")}}",
-            "ui!{Text(\"x\") // a note\n}",
-        ] {
+    fn unfinished_input_and_doc_comments_survive() {
+        for src in ["fn main(){ui!{View()", "ui!{View(){/// docs\nText(\"x\")}}"] {
             assert_eq!(format_ui_macros(src), src);
         }
         let src = r#"ui!{Text("https://example.com")}"#;

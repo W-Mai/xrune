@@ -6,6 +6,7 @@
 //! assert_eq!(formatted, "fn panel() { ui! {\n    View (width: 16)\n} }");
 //! ```
 
+mod comments;
 mod formatter;
 mod source;
 
