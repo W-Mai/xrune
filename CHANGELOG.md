@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1] - 2026-12-16
+
+### Fixed
+
+- `xrune-fmt` formats `ui!` blocks containing line and block comments. Comments stay with their attributes, event handlers and children, including disabled code inside otherwise empty braces.
+- The CLI accepts `--check` on either side of the file name and reports file errors without panicking.
+
 ## [1.11.0] - 2026-12-16
 
 ### Added
