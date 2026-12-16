@@ -1,26 +1,46 @@
-use std::env;
-use std::fs;
+use std::path::Path;
+use std::process::ExitCode;
+use std::{env, fs, io};
 use xrune_fmt::format_ui_macros;
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("Usage: xrune-fmt <file.rs> [--check]");
-        std::process::exit(1);
-    }
-
-    let path = &args[1];
-    let check_only = args.iter().any(|a| a == "--check");
-
-    let content = fs::read_to_string(path).expect("failed to read file");
-    let formatted = format_ui_macros(&content);
-
-    if check_only {
-        if formatted != content {
-            eprintln!("{path}: not formatted");
-            std::process::exit(1);
+fn main() -> ExitCode {
+    let mut path = None;
+    let mut check = false;
+    for arg in env::args_os().skip(1) {
+        if arg == "--check" && !check {
+            check = true;
+        } else if path.is_none() && !arg.as_encoded_bytes().starts_with(b"-") {
+            path = Some(arg);
+        } else {
+            return usage();
         }
-    } else {
-        fs::write(path, &formatted).expect("failed to write file");
     }
+    let Some(path) = path else {
+        return usage();
+    };
+    let path = Path::new(&path);
+    match format_file(path, check) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{}: {err}", path.display());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("Usage: xrune-fmt [--check] <file.rs>");
+    ExitCode::from(2)
+}
+
+fn format_file(path: &Path, check: bool) -> io::Result<()> {
+    let content = fs::read_to_string(path)?;
+    let formatted = format_ui_macros(&content);
+    if formatted == content {
+        return Ok(());
+    }
+    if check {
+        return Err(io::Error::other("not formatted"));
+    }
+    fs::write(path, formatted)
 }
